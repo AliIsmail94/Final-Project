@@ -1,0 +1,10 @@
+node_modules/
+build/
+.dart_tool/
+.idea/
+*.iml
+.claude/
+# course PDFs / decks are submitted separately, not part of the code repository
+*.pdf
+*.pptx
+*.docx

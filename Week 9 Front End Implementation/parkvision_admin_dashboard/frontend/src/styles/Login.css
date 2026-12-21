@@ -1,0 +1,16 @@
+/* Screen 09 · dark graphite page with the sign-in card in the middle. */
+
+.login-page {
+  min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: var(--graphite);
+}
+.login-card {
+  width: 100%; max-width: 380px; padding: 28px; border-radius: 14px; background: #fafafa;
+  display: flex; flex-direction: column; gap: 16px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+}
+.login-brand { display: flex; align-items: center; gap: 12px; }
+.login-brand-name { font-family: var(--display); font-weight: 700; font-size: 17px; }
+.login-brand-sub { font-size: 12px; color: var(--muted); }
+.login-title { font-size: 20px; font-weight: 700; }
+.login-card .btn { margin-top: 4px; height: 44px; }
+.login-note { text-align: center; font-size: 12px; color: var(--muted); }
