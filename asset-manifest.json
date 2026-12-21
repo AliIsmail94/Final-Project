@@ -1,0 +1,22 @@
+{
+  "files": {
+    "main.css": "./static/css/main.2e6a082f.css",
+    "main.js": "./static/js/main.b9f3e911.js",
+    "static/media/IBMPlexSans-Medium.ttf": "./static/media/IBMPlexSans-Medium.a3f7b989ece8d63dc663.ttf",
+    "static/media/IBMPlexSans-SemiBold.ttf": "./static/media/IBMPlexSans-SemiBold.f234c3997b959c96904c.ttf",
+    "static/media/IBMPlexSans-Regular.ttf": "./static/media/IBMPlexSans-Regular.259154b3efafb53b8f45.ttf",
+    "static/media/IBMPlexSans-Bold.ttf": "./static/media/IBMPlexSans-Bold.cc85092b6233e3b8ff0a.ttf",
+    "static/media/JetBrainsMono-Medium.ttf": "./static/media/JetBrainsMono-Medium.f4d7dbcc64e1b37e5a8c.ttf",
+    "static/media/JetBrainsMono-Bold.ttf": "./static/media/JetBrainsMono-Bold.8adae7b5a63f7a9dbc82.ttf",
+    "static/media/SpaceGrotesk-Medium.ttf": "./static/media/SpaceGrotesk-Medium.11c47748414ab8a89db0.ttf",
+    "static/media/SpaceGrotesk-SemiBold.ttf": "./static/media/SpaceGrotesk-SemiBold.bdb4c5c6c7698194f4ef.ttf",
+    "static/media/SpaceGrotesk-Bold.ttf": "./static/media/SpaceGrotesk-Bold.0f25a4444d02faac4f60.ttf",
+    "index.html": "./index.html",
+    "main.2e6a082f.css.map": "./static/css/main.2e6a082f.css.map",
+    "main.b9f3e911.js.map": "./static/js/main.b9f3e911.js.map"
+  },
+  "entrypoints": [
+    "static/css/main.2e6a082f.css",
+    "static/js/main.b9f3e911.js"
+  ]
+}
