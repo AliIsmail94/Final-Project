@@ -81,7 +81,7 @@ waits on `request()` in `src/utils/api.js` (600 ms stand-in; set `MOCK_LATENCY_M
 
 **Journey B, administrator handles a rejected plate and a blocked car (dashboard)**
 1. Log in → **Approvals** → *Reject* → leave the reason empty to see the error → pick a reason → *Reject plate* → red banner.
-2. **Vehicles** → filter *Rejected* → find the plate → switch to *Approved*, *Block* a vehicle (banner "will be denied at the gate"), then *Unblock*.
+2. **Vehicles** → filter *Rejected* (that driver shows "Waiting for driver" until they resubmit) → *Block* an approved vehicle (red banner "will be denied at the gate", status chip turns Blocked) → *Unblock* it (green banner).
 3. **Gate log** → filter by decision / search a plate → open a snapshot (dialog, Escape to close) → search a plate that does not exist to see 13a.
 
 Driver-only alternative: log in as `sara.h@gmail.com / sara1234` (pending, empty history 07a) vs `john.doe@gmail.com / admin` (approved, visits, 04a).
@@ -90,13 +90,13 @@ Driver-only alternative: log in as `sara.h@gmail.com / sara1234` (pending, empty
 
 | Storyboard (2 Dec) | Implemented | Reason |
 |---|---|---|
-| Driver picks one lot at sign-up | Picks only an **entity**; chooses the **location** inside the app each day | Supervisor asked for Entity → Location → Parking lot; one plate approval covers all of an entity's locations. |
-| "Zone B has the most free spaces" in the gate notification and Free spaces | Free spaces are per **parking lot**; no zones | Zones postponed ("no need for now"); the ERD has no zones table. |
-| Billing / fees in the driver app | Removed | Dropped from project scope. |
-| Dashboard shows a live camera picture | Camera panel with **Disconnected** state | The camera module is not integrated yet; real feed arrives with the Node.js back end. |
-| 30 s timer on low-confidence review | Label only; timer is not run in the browser | Auto-deny belongs to the server so it still works if no admin has the page open. |
-| Sample name "Good morning, Ali" | Neutral dummy accounts | Privacy: no real names in demo data. |
-| States drawn only as static images | Added loading ("Saving…"), field-level validation, focus handling, skip link | Required by this week's brief (feedback, loading, accessibility); not drawn in the storyboard. |
+| Sign-up has no organisation step (name, e-mail, phone, password, then plate) | Extra step: driver picks an **entity** (e.g. LIU); the **location** is chosen inside the app each day | Supervisor asked for Entity → Location → Parking lot; one plate approval covers all of an entity's locations. |
+| Zones (A, B, C): "Zone B has the most free spaces", "By zone" list on Free spaces, zone bars on the dashboard Live Occupancy | Free spaces and occupancy are per **parking lot**; no zones | Zones postponed ("no need for now"); the ERD has no zones table. |
+| 06a Offline: "Could not load live spaces. Check your internet connection." | Not built | With dummy data there is no network call that can fail; it comes with `GET /lots` (contract returns 503). |
+| Low-confidence review has a live countdown "Auto-deny in 0:24" | Static label "Auto-deny after 30 s"; no timer in the browser | Auto-deny belongs to the server so it still works if no admin has the page open. |
+| Overview "Live gate feed" shows a camera picture | Camera panel with a **Disconnected** state | The camera module is not integrated yet; the real feed arrives with the Node.js back end. |
+| Sample data uses a real name ("Ali Ismail", "Good morning, Ali") | Neutral dummy accounts (John Doe, Sara Haddad ...) | Privacy: no real names in demo data. |
+| States drawn only as static images; no loading or field-level feedback | Added "Saving…" loading states, per-field validation messages, focus handling, skip link | Required by this week's brief (feedback, loading, accessibility); not drawn in the storyboard. |
 | Plate-read accuracy target | 80 % is only the gate-open threshold; overall target is above 90 % | Project decision after the storyboard. |
 
 ## 7. Mock data and reproducible demo
