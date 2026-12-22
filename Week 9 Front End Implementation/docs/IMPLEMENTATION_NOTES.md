@@ -117,7 +117,7 @@ Driver-only alternative: log in as `sara.h@gmail.com / sara1234` (pending, empty
 
 ## 9. Screenshots
 
-Saved in `Week 9/screenshots/` (admin dashboard, 1280x800; one at 375x812), captured from the production build:
+Saved in `screenshot and API contract (dummy_data)/screenshots/` (admin dashboard, 1280x800; one at 375x812), captured from the production build:
 `09a-login-validation`, `09b-login-loading`, `09c-login-error`, `10-overview`, `11-approvals`, `11-reject-validation`,
 `11-approve-loading`, `11a-approved-empty-state`, `12-vehicles`, `12-block-loading`, `12-blocked-banner`,
 `13-gate-log`, `13a-gate-log-no-results`, `14-reports`, `12-mobile-375`.
