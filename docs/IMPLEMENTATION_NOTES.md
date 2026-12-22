@@ -113,7 +113,6 @@ Driver-only alternative: log in as `sara.h@gmail.com / sara1234` (pending, empty
 - The **driver app has no loading spinners** yet (its log-in and sign-up run instantly on local data); the dashboard has them. They arrive with the same API seam.
 - Driver-app form errors are inline text under each field; screen-reader labels (`Semantics`) exist only on the Free spaces bars so far.
 - Dashboard and driver app do not share data, so Journey A's step 3 is shown on each side separately until the server exists.
-- Team names and the repository / demo links in the README are placeholders for the team to fill.
 
 ## 9. Screenshots
 

@@ -7,7 +7,7 @@ opens for approved vehicles and tells drivers how many spaces are free.
 |---|---|
 | `parkvision_driver_app/` | Driver app (Flutter), storyboard screens 01–08 |
 | `parkvision_admin_dashboard/frontend/` | Admin dashboard (React, Create React App), screens 09–14 |
-| `parkvision_admin_dashboard/backend/` | Empty placeholder; the real API is the Week 11 back end (see below) |
+| `parkvision_admin_dashboard/backend/` | Reserved for the dashboard's API; the back end is in `weekly progress/Week 11 Backend` (see below) |
 | `weekly progress/Week 11 Backend/parkvision-api/` | Back end (Node.js + Express + SQL Server): auth, plates, gate logic, reports |
 | `docs/` | Week 9 implementation notes and the API contract |
 | `fonts/` | Source font files (the apps embed their own copies) |
@@ -57,11 +57,3 @@ Logging in: drivers use e-mail **or** phone number plus password; the admin also
 The dashboard's `admin / admin` is dummy data that will change to an e-mail when it is connected.
 
 Weekly submission material (screenshots, APK, demo builds) is kept in `weekly progress/`.
-
-## Team and contributions
-
-| Member | Contribution |
-|---|---|
-| _name_ | _e.g. driver app screens 01–08_ |
-| _name_ | _e.g. admin dashboard screens 09–14_ |
-| _name_ | _e.g. database, API contract_ |

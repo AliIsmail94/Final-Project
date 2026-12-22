@@ -54,7 +54,7 @@ delete `dummy_data.dart` and turn each `AppState` method into an API call
 (`logIn` → `POST /auth/login`, `lotsFor` → `GET /locations/:id/lots`, and so on).
 The screens don't need to change.
 
-Not built yet because they need the server: push notifications (05), and the offline
+Features that depend on the server: push notifications (05), and the offline
 state (06a), which needs a real network request that can fail.
 
 ## Design
