@@ -1,30 +1,33 @@
 import React, { createContext, useContext, useState } from 'react';
-import { admins } from '../data/DummyData';
-import { request } from '../utils/api';
+import api, { SESSION_KEY } from '../utils/api';
 
-// Who is signed in. Kept in sessionStorage so a page refresh keeps the admin
-// signed in until the tab is closed. Later the server will return a JWT here.
+// Who is signed in. The server returns a token (POST /auth/login); it is kept in
+// sessionStorage so a page refresh keeps the admin signed in until the tab is closed.
 const AuthContext = createContext(null);
-const KEY = 'parkvision_admin';
 
 export function AuthProvider({ children }) {
   const [admin, setAdmin] = useState(() => {
     try {
-      return JSON.parse(sessionStorage.getItem(KEY));
+      return JSON.parse(sessionStorage.getItem(SESSION_KEY));
     } catch {
       return null;
     }
   });
 
-  // Resolves true when the username and password match an admin (POST /auth/login).
-  const login = async (username, password) => {
-    const found = await request(() =>
-      admins.find((a) => a.username === username.trim() && a.password === password)
-    );
-    if (!found) return false;
-    const session = { id: found.id, username: found.username };
+  // Resolves true for a valid administrator, false for wrong details or a driver
+  // account. Throws when the server cannot be reached.
+  const login = async (email, password) => {
+    let data;
     try {
-      sessionStorage.setItem(KEY, JSON.stringify(session));
+      ({ data } = await api.post('/auth/login', { login: email.trim(), password }));
+    } catch (err) {
+      if (err.response) return false;
+      throw err;
+    }
+    if (data.user.role !== 'admin') return false;
+    const session = { id: data.user.id, username: data.user.email, name: data.user.fullName, token: data.token };
+    try {
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
     } catch {
       // Storage blocked (private mode): stay signed in for this page only.
     }
@@ -34,7 +37,7 @@ export function AuthProvider({ children }) {
 
   const logout = () => {
     try {
-      sessionStorage.removeItem(KEY);
+      sessionStorage.removeItem(SESSION_KEY);
     } catch {
       // ignore
     }

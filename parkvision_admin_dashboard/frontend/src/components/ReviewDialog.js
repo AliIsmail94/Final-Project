@@ -11,6 +11,7 @@ const ReviewDialog = ({ event, onClose, onDone }) => {
   const { vehicleByPlate, userById, lotLabel, resolveReview } = useData();
   const [corrected, setCorrected] = useState('');
   const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
 
   const typed = corrected.trim().toUpperCase();
   const plateToCheck = typed || event.plateRead;
@@ -20,7 +21,14 @@ const ReviewDialog = ({ event, onClose, onDone }) => {
 
   const decide = async (open) => {
     setBusy(true);
-    await resolveReview(event.id, open, typed);
+    setFailure('');
+    try {
+      await resolveReview(event.id, open, typed);
+    } catch (err) {
+      setBusy(false);
+      setFailure(err.message);
+      return;
+    }
     onDone(open ? `Gate opened for ${typed || event.plateRead}.` : `Entry denied for ${typed || event.plateRead}.`);
   };
 
@@ -77,6 +85,8 @@ const ReviewDialog = ({ event, onClose, onDone }) => {
         ) : (
           <Banner tone="warning">No registered vehicle has plate {plateToCheck}.</Banner>
         ))}
+
+      {failure && <Banner tone="error">{failure}</Banner>}
 
       <div className="modal-actions">
         <button className="btn btn-danger" onClick={() => decide(false)} disabled={busy}>

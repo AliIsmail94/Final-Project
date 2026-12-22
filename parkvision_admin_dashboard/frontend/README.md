@@ -5,6 +5,9 @@ storyboard (09–14): Log in, Overview, Approvals, Vehicles, Gate log, Reports.
 
 ## Run it
 
+The dashboard reads and writes the real database through the back end, so start that first
+(`parkvision_admin_dashboard/backend`, see its README: `npm run db:reset`, then `npm start`).
+
 From this `frontend` folder:
 
 ```
@@ -12,15 +15,21 @@ npm install
 npm start
 ```
 
-Opens on http://localhost:3000. Sign in with **admin / admin** (temporary, until the admins
-table exists in the database).
+Opens on http://localhost:3000. Sign in with the admin e-mail from the seed data
+(`admin@parkvision.test`, password in the back end README). The back end address is
+`http://localhost:4000/api`; to use another one, set `REACT_APP_API_URL` before `npm start`
+or `npm run build`.
 
 ## Where things are
 
 - `src/pages` – one file per screen
 - `src/components` – sidebar, top bar, plate, status chip, dialogs
-- `src/context/DataContext.js` – the data and the admin's actions (approve, reject, block, review)
-- `src/data/DummyData.js` – a few rows per future MySQL table; delete it when the Node.js API is connected
+- `src/utils/api.js` – the axios client: adds the login token, sends you back to Log in when it expires
+- `src/context/AuthContext.js` – log in (`POST /auth/login`, admins only) and the session
+- `src/context/DataContext.js` – loads the lists from the API every 5 seconds and runs the admin's actions
+  (approve, reject, block and unblock: `PATCH /admin/vehicles/:id`; low-confidence reads: `POST /admin/gate-events/:id/review`)
 - `src/styles` – storyboard colours and fonts
 
-Dummy data resets when the page is reloaded.
+When the server is stopped the dashboard shows a banner and keeps the last data it loaded.
+
+The live demo link kept for the Week 9 submission is a separate build of the screens with built-in sample data.

@@ -11,11 +11,12 @@ const Login = () => {
   const navigate = useNavigate();
   const [form, setForm] = useState({ username: '', password: '' });
   const [error, setError] = useState(false);
+  const [offline, setOffline] = useState(false);
   const [touched, setTouched] = useState({ username: false, password: false });
   const [loading, setLoading] = useState(false);
 
   const missing = {
-    username: !form.username.trim() ? 'Enter your username' : '',
+    username: !form.username.trim() ? 'Enter your e-mail' : '',
     password: !form.password ? 'Enter your password' : '',
   };
   const blur = (e) => setTouched((t) => ({ ...t, [e.target.name]: true }));
@@ -25,6 +26,7 @@ const Login = () => {
   const handleChange = (e) => {
     setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
     setError(false);
+    setOffline(false);
   };
 
   const handleSubmit = async (e) => {
@@ -32,7 +34,14 @@ const Login = () => {
     setTouched({ username: true, password: true });
     if (missing.username || missing.password) return;
     setLoading(true);
-    const ok = await login(form.username, form.password);
+    let ok = false;
+    try {
+      ok = await login(form.username, form.password);
+    } catch {
+      setLoading(false);
+      setOffline(true);
+      return;
+    }
     if (ok) {
       navigate('/', { replace: true });
     } else {
@@ -54,13 +63,15 @@ const Login = () => {
 
         <h1 className="login-title">Sign in to manage the gate</h1>
 
-        {error && <Banner tone="error">Incorrect username or password. Please try again.</Banner>}
+        {offline && <Banner tone="error">Cannot reach the server. Check that the API is running and try again.</Banner>}
+        {error && <Banner tone="error">Incorrect e-mail or password. Please try again.</Banner>}
 
         <label className="field">
-          <span className="field-label">Username</span>
+          <span className="field-label">E-mail</span>
           <input
             name="username"
-            autoComplete="username"
+            type="email"
+            autoComplete="email"
             autoFocus
             value={form.username}
             onChange={handleChange}
@@ -92,7 +103,7 @@ const Login = () => {
           {touched.password && missing.password && (
             <span className="field-error" id="password-error">{missing.password}</span>
           )}
-          {error && <span className="field-error">Check your username and password and try again</span>}
+          {error && <span className="field-error">Check your e-mail and password and try again</span>}
         </label>
 
         <button type="submit" className="btn btn-primary btn-block" disabled={loading} aria-busy={loading}>
