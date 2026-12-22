@@ -9,6 +9,8 @@ opens for approved vehicles and tells drivers how many spaces are free.
 | `parkvision_admin_dashboard/frontend/` | Admin dashboard (React, Create React App), screens 09–14 |
 | `parkvision_admin_dashboard/backend/` | Node.js + MySQL API (not built yet) |
 | `docs/` | Week 9 implementation notes and the API contract |
+| `fonts/` | Source font files (the apps embed their own copies) |
+| `weekly progress/` | What was submitted each week: screenshots, APK, demo builds, per-week notes |
 
 Read **[docs/IMPLEMENTATION_NOTES.md](docs/IMPLEMENTATION_NOTES.md)** first: it lists the
 screens, the two user journeys, accessibility work and where we differ from the storyboard.
