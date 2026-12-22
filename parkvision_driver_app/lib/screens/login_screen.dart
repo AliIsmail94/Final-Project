@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../data/api_client.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -18,6 +19,8 @@ class _LoginScreenState extends State<LoginScreen> {
   final _password = TextEditingController();
   bool _obscure = true;
   bool _failed = false;
+  bool _busy = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -26,13 +29,37 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     FocusScope.of(context).unfocus();
-    final ok = _identifier.text.trim().isNotEmpty &&
-        _password.text.isNotEmpty &&
-        AppScope.read(context).logIn(_identifier.text, _password.text);
-    // On success the root widget swaps to the home shell by itself.
-    if (!ok) setState(() => _failed = true);
+    if (_busy) return;
+    if (_identifier.text.trim().isEmpty || _password.text.isEmpty) {
+      setState(() {
+        _failed = true;
+        _error = 'Enter your email or phone number and your password.';
+      });
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await AppScope.read(context).logIn(_identifier.text, _password.text);
+      // On success the root widget swaps to the home shell by itself.
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _failed = true;
+        _error = e.status == 401 || e.status == 400
+            ? 'Incorrect email or password. Please try again.'
+            : e.message;
+      });
+    } on NetworkException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _failed = true;
+        _error = e.message;
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _forgotPassword() async {
@@ -92,9 +119,9 @@ class _LoginScreenState extends State<LoginScreen> {
                         textAlign: TextAlign.center, style: AppText.bodyMuted),
                     const SizedBox(height: 28),
                     if (_failed) ...[
-                      const MessageBanner(
+                      MessageBanner(
                         tone: MessageTone.error,
-                        text: 'Incorrect email or password. Please try again.',
+                        text: _error ?? 'Incorrect email or password. Please try again.',
                       ),
                       const SizedBox(height: 16),
                     ],
@@ -147,8 +174,8 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 8),
                     FilledButton(
-                      onPressed: _submit,
-                      child: const Text('Log in'),
+                      onPressed: _busy ? null : _submit,
+                      child: Text(_busy ? 'Logging in…' : 'Log in'),
                     ),
                     const SizedBox(height: 32),
                     Wrap(

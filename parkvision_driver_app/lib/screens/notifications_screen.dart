@@ -25,7 +25,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       final state = AppScope.read(context);
       setState(() => _unreadAtOpen
           .addAll(state.userNotifications.where((n) => !n.read)));
-      state.markAllRead();
+      state.markAllRead(); // PATCH /me/notifications/read
     });
   }
 
@@ -65,6 +65,7 @@ class _NotificationTile extends StatelessWidget {
       NotificationKind.gateExit => (Icons.logout, AppColors.textMuted),
       NotificationKind.approval => (Icons.verified_outlined, AppColors.success),
       NotificationKind.rejection => (Icons.cancel_outlined, AppColors.error),
+      NotificationKind.spaces => (Icons.local_parking, AppColors.skyText),
     };
     return Card(
       color: !unread ? AppColors.surface : AppColors.skyWash,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../data/api_client.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -15,6 +16,33 @@ class ChangeEntityScreen extends StatefulWidget {
 
 class _ChangeEntityScreenState extends State<ChangeEntityScreen> {
   int? _entityId;
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _save(AppState state, bool changing, int selected) async {
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    if (changing) {
+      setState(() {
+        _busy = true;
+        _error = null;
+      });
+      try {
+        await state.changeEntity(selected);
+        messenger.showSnackBar(SnackBar(
+            content: Text('Entity changed to ${state.userEntity.name}.')));
+      } on ApiException catch (e) {
+        if (mounted) setState(() => _error = e.message);
+        return;
+      } on NetworkException catch (e) {
+        if (mounted) setState(() => _error = e.message);
+        return;
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
+    }
+    navigator.pop();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -53,6 +81,10 @@ class _ChangeEntityScreenState extends State<ChangeEntityScreen> {
                             'go back to Pending until the admin approves them.',
                       ),
                     ],
+                    if (_error != null) ...[
+                      const SizedBox(height: 6),
+                      MessageBanner(tone: MessageTone.error, text: _error!),
+                    ],
                   ],
                 ),
               ),
@@ -60,14 +92,7 @@ class _ChangeEntityScreenState extends State<ChangeEntityScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
               child: FilledButton(
-                onPressed: () {
-                  if (changing) {
-                    state.changeEntity(selected);
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                        content: Text('Entity changed to ${state.userEntity.name}.')));
-                  }
-                  Navigator.pop(context);
-                },
+                onPressed: _busy ? null : () => _save(state, changing, selected),
                 child: Text(changing ? 'Save entity' : 'Done'),
               ),
             ),

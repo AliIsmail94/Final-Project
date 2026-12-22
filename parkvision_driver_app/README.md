@@ -17,7 +17,16 @@ flutter pub get
 flutter run
 ```
 
-**Dummy accounts** (log in with the e-mail **or** the phone number):
+The app needs the back end running (`parkvision_admin_dashboard/backend`, see its README).
+Start it first, then run the app. Where the app looks for the server:
+
+| Where the app runs | Address used |
+|---|---|
+| Android emulator | `http://10.0.2.2:4000/api` (the computer running the emulator) |
+| Chrome, Windows, iOS simulator | `http://localhost:4000/api` |
+| A real phone | `flutter run --dart-define=API_URL=http://<computer-ip>:4000/api` (same Wi-Fi) |
+
+**Demo accounts** (loaded by `npm run db:reset` in the back end; log in with the e-mail **or** the phone number):
 
 | Login | Shows |
 |---|---|
@@ -26,7 +35,8 @@ flutter run
 | `sara.h@gmail.com` or `71 222 333` / `sara1234` | Plate pending, no visits (Home 04, History 07a) |
 | `omar.k@gmail.com` or `76 444 555` / `omar1234` | Plate rejected (Home 04b) |
 
-"Create an account" adds a new user to the dummy lists until the app closes.
+"Create an account" creates a real account in the database, and the plate you register
+shows up in the admin dashboard's Approvals page.
 
 ## Screens
 
@@ -44,18 +54,29 @@ flutter run
 
 ## Data
 
-All data lives in **`lib/data/dummy_data.dart`**, one list per future database table
-(`entities`, `locations`, `parkingLots`, `users`, `vehicles`, `visits`, `notifications`),
-linked by ids the same way the MySQL tables will be. Nothing is simulated or randomised.
-The numbers only change when the app writes to a list (sign-up, adding a vehicle, etc.).
+Nothing is stored in the app. `lib/state/app_state.dart` is the only code that talks to the server
+(through `lib/data/api_client.dart`); each method names the endpoint it calls:
 
-`lib/state/app_state.dart` is the only code that touches those lists. To connect the server:
-delete `dummy_data.dart` and turn each `AppState` method into an API call
-(`logIn` → `POST /auth/login`, `lotsFor` → `GET /locations/:id/lots`, and so on).
-The screens don't need to change.
+| In the app | API call |
+|---|---|
+| Log in (e-mail or phone) | `POST /auth/login` |
+| Create an account and first plate | `POST /auth/signup`, `POST /vehicles` |
+| Entities at sign-up | `GET /entities` |
+| Locations and parking lots, free spaces every 10 s | `GET /locations`, `GET /lots?locationId=` |
+| Add / edit / remove a vehicle | `POST /vehicles`, `PATCH /vehicles/:id`, `DELETE /vehicles/:id` |
+| Visit history | `GET /me/visits` |
+| Notifications, mark all read | `GET /me/notifications`, `PATCH /me/notifications/read` |
+| Gate notifications switch | `PATCH /me/settings` |
+| Change entity | `PATCH /me/entity` |
+| Change password | `PATCH /me/password` |
+| Delete account | `DELETE /me` |
 
-Features that depend on the server: push notifications (05), and the offline
-state (06a), which needs a real network request that can fail.
+The app refreshes its data every 15 seconds, so an approval made in the dashboard appears
+without reopening the app. When the server cannot be reached the screens show a message
+instead of crashing. The full request and response shapes are in
+`parkvision_admin_dashboard/backend/docs/API.md`.
+
+Tests (`flutter test`) run against a fake server that returns the same JSON, so they need no network.
 
 ## Design
 

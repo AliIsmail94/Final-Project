@@ -167,16 +167,17 @@ class _VisitCard extends StatelessWidget {
                   children: [
                     Expanded(
                         child: Text(formatLongDate(visit.entryTime), style: AppText.heading)),
-                    PlateView(state.plateForVehicle(visit.vehicleId)),
+                    PlateView(visit.plateNumber),
                   ],
                 ),
                 const SizedBox(height: 12),
                 const Divider(),
                 row('Parking lot', state.describeLot(visit.lotId)),
-                row('Entry', '${formatTime(visit.entryTime)} · ${visit.entryGate}'),
-                row('Exit', exit == null ? 'Still inside' : '${formatTime(exit)} · ${visit.exitGate ?? ''}'),
+                row('Entry', '${formatTime(visit.entryTime)}${visit.entryGate == null ? '' : ' · ${visit.entryGate}'}'),
+                row('Exit', exit == null ? 'Still inside' : '${formatTime(exit)}${visit.exitGate == null ? '' : ' · ${visit.exitGate}'}'),
                 row('Duration', AppState.formatDuration(visit.duration)),
-                row('Plate read confidence', '${visit.confidence}%'),
+                if (visit.confidence != null)
+                  row('Plate read confidence', '${visit.confidence}%'),
               ],
             ),
           ),

@@ -1,65 +1,209 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
-import '../data/dummy_data.dart';
+import '../data/api_client.dart';
 import '../models/models.dart';
 
-/// The app's data access and session.
+/// The app's data and session.
 ///
-/// Today every method reads or writes the lists in [DummyData]. When the
-/// Node.js API is ready, each method becomes an HTTP call to the server (which
-/// reads MySQL) and the screens stay the same.
+/// Every action is a call to the back end (parkvision-api, see docs/API.md).
+/// The server owns the data; this class keeps a copy of what the screens show
+/// and refreshes it every few seconds while a driver is logged in.
 class AppState extends ChangeNotifier {
-  // ------------------------------------------------------------------ lookups
+  AppState({ApiClient? api}) : _api = api ?? ApiClient();
 
-  List<ParkingEntity> get entities => DummyData.entities;
+  final ApiClient _api;
 
-  ParkingEntity entityById(int id) => DummyData.entities.firstWhere((e) => e.id == id);
+  // ----------------------------------------------------------------- catalog
+
+  List<ParkingEntity> _entities = [];
+  List<SiteLocation> _locations = [];
+  final Map<int, List<ParkingLot>> _lots = {};
+
+  /// False when the last request failed because the server cannot be reached.
+  bool _offline = false;
+  bool get offline => _offline;
+
+  List<ParkingEntity> get entities => _entities;
+
+  ParkingEntity entityById(int id) =>
+      _entities.firstWhere((e) => e.id == id, orElse: () => _unknownEntity(id));
+
+  ParkingEntity _unknownEntity(int id) => ParkingEntity(
+      id: id, name: 'Your entity', shortName: 'Entity', type: EntityType.company);
 
   List<SiteLocation> locationsFor(int entityId) =>
-      DummyData.locations.where((l) => l.entityId == entityId).toList();
+      _locations.where((l) => l.entityId == entityId).toList();
 
-  SiteLocation locationById(int id) => DummyData.locations.firstWhere((l) => l.id == id);
+  SiteLocation locationById(int id) => _locations.firstWhere((l) => l.id == id);
 
-  List<ParkingLot> lotsFor(int locationId) =>
-      DummyData.parkingLots.where((l) => l.locationId == locationId).toList();
-
-  ParkingLot lotById(int id) => DummyData.parkingLots.firstWhere((l) => l.id == id);
+  List<ParkingLot> lotsFor(int locationId) => _lots[locationId] ?? const [];
 
   /// Latest occupancy of a location's lots. The Spaces screen calls this every
-  /// 10 seconds. Today it returns the dummy list (so the numbers stay the same);
-  /// later it becomes `GET /locations/:id/lots` on the server.
-  Future<List<ParkingLot>> fetchLots(int locationId) async => lotsFor(locationId);
+  /// 10 seconds: `GET /lots?locationId=`.
+  Future<List<ParkingLot>> fetchLots(int locationId) async {
+    try {
+      final data = await _api.get('/lots?locationId=$locationId') as List;
+      _lots[locationId] =
+          [for (final l in data) ParkingLot.fromJson(l as Map<String, dynamic>)];
+      _offline = false;
+    } on NetworkException {
+      _offline = true;
+    }
+    return lotsFor(locationId);
+  }
 
-  // ------------------------------------------------------------------ session
+  /// Loads the public lists (sign-up needs the entities before anyone logs in).
+  /// Returns false when the server could not be reached.
+  Future<bool> loadEntities() async {
+    try {
+      final data = await _api.get('/entities') as List;
+      _entities =
+          [for (final e in data) ParkingEntity.fromJson(e as Map<String, dynamic>)];
+      _offline = false;
+      notifyListeners();
+      return true;
+    } on NetworkException {
+      _offline = true;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Locations and lots of the logged in driver's entity (`GET /locations`).
+  Future<void> _loadSites() async {
+    final locations = await _api.get('/locations') as List;
+    _locations =
+        [for (final l in locations) SiteLocation.fromJson(l as Map<String, dynamic>)];
+    for (final location in _locations) {
+      final lots = await _api.get('/lots?locationId=${location.id}') as List;
+      _lots[location.id] =
+          [for (final l in lots) ParkingLot.fromJson(l as Map<String, dynamic>)];
+    }
+  }
+
+  // ----------------------------------------------------------------- session
 
   User? _user;
   User? get user => _user;
   bool get isLoggedIn => _user != null;
 
-  /// Accepts the e-mail address or the phone number (any common format).
-  bool logIn(String identifier, String password) {
-    final id = identifier.trim().toLowerCase();
-    final phone = normalizePhone(identifier);
-    final match = DummyData.users.where((u) =>
-        (u.email.toLowerCase() == id ||
-            (phone.isNotEmpty && normalizePhone(u.phone) == phone)) &&
-        u.password == password);
-    if (match.isEmpty) return false;
-    _user = match.first;
+  Timer? _poll;
+
+  /// `POST /auth/login`. [identifier] is the e-mail or the phone number in any
+  /// common format; the server normalises it. Throws [ApiException] when the
+  /// details are wrong and [NetworkException] when the server is unreachable.
+  Future<void> logIn(String identifier, String password) async {
+    final data = await _api
+        .post('/auth/login', {'login': identifier.trim(), 'password': password});
+    await _startSession(data as Map<String, dynamic>);
+  }
+
+  /// `POST /auth/signup` then `POST /vehicles`: the account and the first plate.
+  Future<void> signUp({
+    required String fullName,
+    required String email,
+    required String phone,
+    required String password,
+    required int entityId,
+    required String plate,
+    required String makeModel,
+    required String color,
+  }) async {
+    final data = await _api.post('/auth/signup', {
+      'fullName': fullName.trim(),
+      'email': email.trim(),
+      'phone': phone.trim(),
+      'password': password,
+      'entityId': entityId,
+    });
+    _api.token = (data as Map<String, dynamic>)['token'] as String;
+    try {
+      await _api.post('/vehicles',
+          {'plateNumber': plate, 'makeModel': makeModel, 'color': color});
+    } on ApiException {
+      // The account exists now. Keep the driver signed in, they can add the
+      // plate again from Profile.
+    }
+    await _startSession(data);
+  }
+
+  Future<void> _startSession(Map<String, dynamic> data) async {
+    final profile = data['user'] as Map<String, dynamic>;
+    if (profile['role'] != 'driver') {
+      throw ApiException(403, 'forbidden',
+          'This app is for drivers. Admins use the admin dashboard.');
+    }
+    _api.token = data['token'] as String;
+    _user = User.fromJson(profile);
     _locationId = null;
+    _vehicles = [];
+    _visits = [];
+    _notifications = [];
+    await refresh();
+    _poll?.cancel();
+    _poll = Timer.periodic(const Duration(seconds: 15), (_) => refresh(quiet: true));
     notifyListeners();
-    return true;
+  }
+
+  /// Reloads everything the screens show. Called after every change and every
+  /// 15 seconds.
+  Future<void> refresh({bool quiet = false}) async {
+    if (_user == null) return;
+    try {
+      final me = await _api.get('/auth/me') as Map<String, dynamic>;
+      _user = User.fromJson(me);
+      await _loadSites();
+      final vehicles = await _api.get('/me/vehicles') as List;
+      _vehicles =
+          [for (final v in vehicles) Vehicle.fromJson(v as Map<String, dynamic>)];
+      final visits = await _api.get('/me/visits?limit=200') as List;
+      _visits = [for (final v in visits) Visit.fromJson(v as Map<String, dynamic>)];
+      final notes = await _api.get('/me/notifications?limit=100') as List;
+      _notifications =
+          [for (final n in notes) AppNotification.fromJson(n as Map<String, dynamic>)];
+      _offline = false;
+    } on NetworkException {
+      _offline = true;
+    } on ApiException catch (e) {
+      if (e.status == 401) {
+        _endSession(); // the token expired (1 hour): back to the log in screen
+        return;
+      }
+      if (!quiet) rethrow;
+    }
+    notifyListeners();
   }
 
   void logOut() {
+    _endSession();
+  }
+
+  void _endSession() {
+    _poll?.cancel();
+    _poll = null;
+    _api.token = null;
     _user = null;
     _locationId = null;
+    _vehicles = [];
+    _visits = [];
+    _notifications = [];
+    _locations = [];
+    _lots.clear();
     notifyListeners();
   }
 
-  bool phoneTaken(String phone) {
-    final p = normalizePhone(phone);
-    return p.isNotEmpty && DummyData.users.any((u) => normalizePhone(u.phone) == p);
+  /// `PATCH /me/password`. Throws [ApiException] (401 when the current password
+  /// is wrong).
+  Future<void> changePassword(String current, String next) async {
+    await _api.patch('/me/password', {'currentPassword': current, 'newPassword': next});
+  }
+
+  /// `DELETE /me`. The server refuses while the account still has vehicles.
+  Future<void> deleteAccount(String password) async {
+    await _api.delete('/me', {'password': password});
+    _endSession();
   }
 
   /// Lebanese numbers typed as "+961 70 123 456", "00961 70123456",
@@ -69,35 +213,7 @@ class AppState extends ChangeNotifier {
     if (digits.startsWith('00961')) digits = digits.substring(5);
     if (digits.startsWith('961')) digits = digits.substring(3);
     if (digits.startsWith('0')) digits = digits.substring(1);
-    // Only treat it as a phone number if it is digits-only input.
     return RegExp(r'^[\d\s+()-]+$').hasMatch(raw.trim()) ? digits : '';
-  }
-
-  bool emailTaken(String email) => DummyData.users
-      .any((u) => u.email.toLowerCase() == email.trim().toLowerCase());
-
-  void signUp({
-    required String fullName,
-    required String email,
-    required String phone,
-    required String password,
-    required int entityId,
-    required String plate,
-    required String makeModel,
-    required String color,
-  }) {
-    final user = User(
-      id: _nextId(DummyData.users.map((u) => u.id)),
-      fullName: fullName.trim(),
-      email: email.trim(),
-      phone: phone.trim(),
-      password: password,
-      entityId: entityId,
-    );
-    DummyData.users.add(user);
-    _user = user;
-    _locationId = null;
-    addVehicle(plate, makeModel, color); // also notifies listeners
   }
 
   // --------------------------------------------------- current user's entity
@@ -106,21 +222,14 @@ class AppState extends ChangeNotifier {
 
   List<SiteLocation> get userLocations => locationsFor(_user!.entityId);
 
-  /// Moving to another entity needs approval again: the plates go back to
-  /// Pending until the admin (one admin for all entities) approves them.
-  void changeEntity(int entityId) {
+  /// `PATCH /me/entity`. Moving to another entity needs approval again: the
+  /// server sends the plates back to Pending.
+  Future<void> changeEntity(int entityId) async {
     final u = _user;
     if (u == null || u.entityId == entityId) return;
-    u.entityId = entityId;
+    await _api.patch('/me/entity', {'entityId': entityId});
     _locationId = null;
-    for (final v in userVehicles) {
-      if (v.status != VehicleStatus.blocked) {
-        v
-          ..status = VehicleStatus.pending
-          ..rejectionReason = null;
-      }
-    }
-    notifyListeners();
+    await refresh();
   }
 
   // ---------------------------------------- location the driver parks at today
@@ -131,6 +240,10 @@ class AppState extends ChangeNotifier {
   /// first location until the driver picks one.
   SiteLocation get currentLocation {
     final locations = userLocations;
+    if (locations.isEmpty) {
+      return const SiteLocation(
+          id: 0, entityId: 0, name: 'No location yet', officePhone: '', officeEmail: '');
+    }
     return locations.firstWhere((l) => l.id == _locationId,
         orElse: () => locations.first);
   }
@@ -142,49 +255,38 @@ class AppState extends ChangeNotifier {
 
   // ----------------------------------------------------------------- vehicles
 
-  List<Vehicle> get userVehicles =>
-      DummyData.vehicles.where((v) => v.userId == _user?.id).toList();
+  List<Vehicle> _vehicles = [];
+
+  List<Vehicle> get userVehicles => _vehicles;
 
   /// Free spaces are only shown to drivers with an approved plate. Pending,
   /// rejected or blocked drivers (or no plate yet) see the Spaces tab locked.
   bool get canSeeSpaces =>
       userVehicles.any((v) => v.status == VehicleStatus.approved);
 
-  Vehicle? get primaryVehicle {
-    final list = userVehicles;
-    return list.isEmpty ? null : list.first;
+  Vehicle? get primaryVehicle => _vehicles.isEmpty ? null : _vehicles.first;
+
+  /// `POST /vehicles`. The plate starts as Pending until the admin approves it.
+  Future<void> addVehicle(String plate, String makeModel, String color) async {
+    await _api.post('/vehicles',
+        {'plateNumber': plate, 'makeModel': makeModel, 'color': color});
+    await refresh();
   }
 
-  bool plateTaken(String plate, {int? exceptVehicleId}) =>
-      DummyData.vehicles.any((v) => v.plateNumber == plate && v.id != exceptVehicleId);
-
-  void addVehicle(String plate, String makeModel, String color) {
-    final u = _user;
-    if (u == null) return;
-    DummyData.vehicles.add(Vehicle(
-      id: _nextId(DummyData.vehicles.map((v) => v.id)),
-      userId: u.id,
-      plateNumber: plate,
-      makeModel: makeModel,
-      color: color,
-    ));
-    notifyListeners();
+  /// `PATCH /vehicles/:id`. Changing the plate (or fixing a rejected one) sends
+  /// the vehicle back to Pending.
+  Future<void> editVehicle(
+      Vehicle vehicle, String plate, String makeModel, String color) async {
+    await _api.patch('/vehicles/${vehicle.id}',
+        {'plateNumber': plate, 'makeModel': makeModel, 'color': color});
+    await refresh();
   }
 
-  void resubmitVehicle(Vehicle vehicle, String plate, String makeModel, String color) {
-    vehicle
-      ..plateNumber = plate
-      ..makeModel = makeModel
-      ..color = color
-      ..status = VehicleStatus.pending
-      ..rejectionReason = null
-      ..createdAt = DateTime.now();
-    notifyListeners();
-  }
-
-  void removeVehicle(Vehicle vehicle) {
-    DummyData.vehicles.remove(vehicle);
-    notifyListeners();
+  /// `DELETE /vehicles/:id`. The server keeps vehicles that already have a
+  /// parking history (409 in_use).
+  Future<void> removeVehicle(Vehicle vehicle) async {
+    await _api.delete('/vehicles/${vehicle.id}');
+    await refresh();
   }
 
   /// Plates look like "B 123456": one letter, then 3–7 digits.
@@ -202,68 +304,74 @@ class AppState extends ChangeNotifier {
 
   // ------------------------------------------------------------------- visits
 
+  List<Visit> _visits = [];
+
   /// The user's visits, newest first.
-  List<Visit> get userVisits {
-    final ids = userVehicles.map((v) => v.id).toSet();
-    return DummyData.visits.where((v) => ids.contains(v.vehicleId)).toList()
-      ..sort((a, b) => b.entryTime.compareTo(a.entryTime));
-  }
+  List<Visit> get userVisits => List.of(_visits)
+    ..sort((a, b) => b.entryTime.compareTo(a.entryTime));
 
   Visit? get lastVisit => userVisits.where((v) => !v.isOpen).firstOrNull;
 
   Visit? get openVisit => userVisits.where((v) => v.isOpen).firstOrNull;
 
-  String plateForVehicle(int vehicleId) =>
-      DummyData.vehicles.firstWhere((v) => v.id == vehicleId).plateNumber;
-
   /// "LIU Beirut · Main parking lot"
   String describeLot(int lotId) {
-    final lot = lotById(lotId);
-    final location = locationById(lot.locationId);
-    final entity = entityById(location.entityId);
-    return '${entity.shortName} ${location.name} · ${lot.name}';
+    for (final lots in _lots.values) {
+      for (final lot in lots) {
+        if (lot.id != lotId) continue;
+        final location = locationById(lot.locationId);
+        final entity = entityById(location.entityId);
+        return '${entity.shortName} ${location.name} · ${lot.name}';
+      }
+    }
+    return 'Parking lot';
   }
 
   // ------------------------------------------------------------ notifications
 
-  List<AppNotification> get userNotifications =>
-      DummyData.notifications.where((n) => n.userId == _user?.id).toList()
-        ..sort((a, b) => b.time.compareTo(a.time));
+  List<AppNotification> _notifications = [];
 
-  int get unreadCount => userNotifications.where((n) => !n.read).length;
+  List<AppNotification> get userNotifications => List.of(_notifications)
+    ..sort((a, b) => b.time.compareTo(a.time));
 
-  void markAllRead() {
-    for (final n in userNotifications) {
-      n.read = true;
+  int get unreadCount => _notifications.where((n) => !n.read).length;
+
+  /// `PATCH /me/notifications/read`.
+  Future<void> markAllRead() async {
+    if (unreadCount == 0) return;
+    try {
+      await _api.patch('/me/notifications/read');
+      for (final n in _notifications) {
+        n.read = true;
+      }
+      notifyListeners();
+    } on NetworkException {
+      _offline = true;
     }
-    notifyListeners();
   }
 
   // ----------------------------------------------------------------- settings
 
-  bool changePassword(String current, String next) {
-    final u = _user;
-    if (u == null || u.password != current) return false;
-    u.password = next;
-    notifyListeners();
-    return true;
-  }
-
-  void setNotifyGate(bool value) {
+  /// `PATCH /me/settings`.
+  Future<void> setNotifyGate(bool value) async {
+    await _api.patch('/me/settings', {'notifyGate': value});
     _user?.notifyGate = value;
     notifyListeners();
   }
 
   // ------------------------------------------------------------------ helpers
 
-  static int _nextId(Iterable<int> ids) =>
-      ids.isEmpty ? 1 : ids.reduce((a, b) => a > b ? a : b) + 1;
-
   static String formatDuration(Duration d) {
     final h = d.inHours;
     final m = d.inMinutes % 60;
     if (h == 0) return '$m min';
     return '$h h $m min';
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
   }
 }
 

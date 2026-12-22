@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../data/api_client.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -121,7 +122,7 @@ class ProfileScreen extends StatelessWidget {
                 subtitle: const Text('Entry and exit alerts', style: AppText.small),
                 value: user.notifyGate,
                 activeTrackColor: AppColors.sky,
-                onChanged: state.setNotifyGate,
+                onChanged: (v) => _setNotifyGate(context, v),
               ),
               const Divider(height: 1, indent: 16, endIndent: 16),
               // 5 Change password
@@ -130,6 +131,13 @@ class ProfileScreen extends StatelessWidget {
                 title: const Text('Change password'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => _changePassword(context),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              // Delete account
+              ListTile(
+                leading: const Icon(Icons.person_remove_outlined, color: AppColors.error),
+                title: const Text('Delete account', style: TextStyle(color: AppColors.error)),
+                onTap: () => _deleteAccount(context),
               ),
               const Divider(height: 1, indent: 16, endIndent: 16),
               // 6 Log out
@@ -143,6 +151,37 @@ class ProfileScreen extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  Future<void> _setNotifyGate(BuildContext context, bool value) async {
+    try {
+      await AppScope.read(context).setNotifyGate(value);
+    } on Object catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    }
+  }
+
+  Future<void> _deleteAccount(BuildContext context) async {
+    final state = AppScope.read(context);
+    final messenger = ScaffoldMessenger.of(context);
+    if (state.userVehicles.isNotEmpty) {
+      messenger.showSnackBar(const SnackBar(
+          content: Text('Remove your vehicles first, then you can delete the account.')));
+      return;
+    }
+    final password = await showDialog<String>(
+      context: context,
+      builder: (_) => const _DeleteAccountDialog(),
+    );
+    if (password == null) return;
+    try {
+      await state.deleteAccount(password);
+      if (context.mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+    } on Object catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.toString())));
+    }
   }
 
   Future<void> _logOut(BuildContext context) async {
@@ -221,7 +260,16 @@ class _VehicleTile extends StatelessWidget {
                     ],
                   ),
                 );
-                if (ok == true) state.removeVehicle(vehicle);
+                if (ok == true) {
+                  try {
+                    await state.removeVehicle(vehicle);
+                  } on Object catch (e) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(SnackBar(content: Text(e.toString())));
+                    }
+                  }
+                }
               }
             },
             itemBuilder: (_) => [
@@ -261,7 +309,9 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
     super.dispose();
   }
 
-  void _save() {
+  bool _busy = false;
+
+  Future<void> _save() async {
     final next = _next.text;
     setState(() {
       _currentError = null;
@@ -269,12 +319,28 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
           ? 'Use 8+ characters with a number'
           : null;
     });
-    if (_nextError != null) return;
-    if (!AppScope.read(context).changePassword(_current.text, next)) {
-      setState(() => _currentError = 'Current password is incorrect');
-      return;
+    if (_nextError != null || _busy) return;
+    final state = AppScope.read(context);
+    final navigator = Navigator.of(context);
+    setState(() => _busy = true);
+    try {
+      await state.changePassword(_current.text, next);
+      navigator.pop(true);
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          if (e.status == 401) {
+            _currentError = 'Current password is incorrect';
+          } else {
+            _nextError = e.message;
+          }
+        });
+      }
+    } on NetworkException catch (e) {
+      if (mounted) setState(() => _currentError = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    Navigator.pop(context, true);
   }
 
   @override
@@ -300,6 +366,51 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
         TextButton(onPressed: _save, child: const Text('Save')),
+      ],
+    );
+  }
+}
+
+class _DeleteAccountDialog extends StatefulWidget {
+  const _DeleteAccountDialog();
+
+  @override
+  State<_DeleteAccountDialog> createState() => _DeleteAccountDialogState();
+}
+
+class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
+  final _password = TextEditingController();
+
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Delete your account?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('This removes your account and notifications for good. '
+              'Enter your password to confirm.', style: AppText.bodyMuted),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _password,
+            obscureText: true,
+            decoration: const InputDecoration(hintText: 'Password'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(
+          onPressed: () => Navigator.pop(context, _password.text),
+          child: const Text('Delete', style: TextStyle(color: AppColors.error)),
+        ),
       ],
     );
   }

@@ -1,6 +1,7 @@
 // Domain models for the driver app.
 //
-// Each class is one row of a future MySQL table, linked by ids:
+// Each class is one row of a table in the database, as the back end returns it
+// (see docs/API.md):
 //
 //   entities ──< locations ──< parking_lots
 //      │
@@ -22,6 +23,8 @@ extension EntityTypeLabel on EntityType {
       };
 }
 
+DateTime _date(dynamic value) => DateTime.parse(value as String).toLocal();
+
 class ParkingEntity {
   const ParkingEntity({
     required this.id,
@@ -29,6 +32,21 @@ class ParkingEntity {
     required this.shortName,
     required this.type,
   });
+
+  factory ParkingEntity.fromJson(Map<String, dynamic> j) {
+    final name = j['name'] as String;
+    // "Lebanese International University" -> "LIU"; short names stay as they are.
+    final words = name.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final shortName =
+        words.length >= 3 ? words.map((w) => w[0].toUpperCase()).join() : name;
+    return ParkingEntity(
+      id: j['id'] as int,
+      name: name,
+      shortName: shortName,
+      type: EntityType.values.firstWhere((t) => t.name == j['type'],
+          orElse: () => EntityType.company),
+    );
+  }
 
   final int id;
   final String name;
@@ -44,6 +62,14 @@ class SiteLocation {
     required this.officePhone,
     required this.officeEmail,
   });
+
+  factory SiteLocation.fromJson(Map<String, dynamic> j) => SiteLocation(
+        id: j['id'] as int,
+        entityId: j['entityId'] as int,
+        name: j['name'] as String,
+        officePhone: (j['officePhone'] ?? '') as String,
+        officeEmail: (j['officeEmail'] ?? '') as String,
+      );
 
   final int id;
   final int entityId;
@@ -62,6 +88,15 @@ class ParkingLot {
     required this.occupiedSlots,
   });
 
+  factory ParkingLot.fromJson(Map<String, dynamic> j) => ParkingLot(
+        id: j['id'] as int,
+        locationId: j['locationId'] as int,
+        name: j['name'] as String,
+        description: (j['description'] ?? '') as String,
+        totalSlots: j['totalSlots'] as int,
+        occupiedSlots: j['occupiedSlots'] as int,
+      );
+
   final int id;
   final int locationId;
   final String name;
@@ -75,33 +110,32 @@ class ParkingLot {
   bool get nearlyFull => freeSlots <= (totalSlots * 0.25).floor();
 }
 
-enum UserRole { driver, admin }
-
 class User {
   User({
     required this.id,
     required this.fullName,
     required this.email,
     required this.phone,
-    required this.password,
     required this.entityId,
-    this.role = UserRole.driver,
     this.notifyGate = true,
-    DateTime? createdAt,
-  }) : createdAt = createdAt ?? DateTime.now();
+  });
+
+  /// The server never sends the password, only the profile.
+  factory User.fromJson(Map<String, dynamic> j) => User(
+        id: j['id'] as int,
+        fullName: j['fullName'] as String,
+        email: j['email'] as String,
+        phone: (j['phone'] ?? '') as String,
+        entityId: j['entityId'] as int,
+        notifyGate: (j['notifyGate'] ?? true) as bool,
+      );
 
   final int id;
   String fullName;
   String email;
-
   String phone;
-
-  // Plain text only in the dummy data. The server will store a bcrypt hash.
-  String password;
   int entityId;
-  final UserRole role;
   bool notifyGate;
-  final DateTime createdAt;
 
   String get firstName => fullName.trim().split(RegExp(r'\s+')).first;
 
@@ -135,14 +169,26 @@ class Vehicle {
     DateTime? createdAt,
   }) : createdAt = createdAt ?? DateTime.now();
 
+  factory Vehicle.fromJson(Map<String, dynamic> j) => Vehicle(
+        id: j['id'] as int,
+        userId: j['userId'] as int,
+        plateNumber: j['plateNumber'] as String,
+        makeModel: (j['makeModel'] ?? '') as String,
+        color: (j['color'] ?? '') as String,
+        status: VehicleStatus.values.firstWhere((s) => s.name == j['status'],
+            orElse: () => VehicleStatus.pending),
+        rejectionReason: j['rejectionReason'] as String?,
+        createdAt: _date(j['createdAt']),
+      );
+
   final int id;
   final int userId;
-  String plateNumber;
-  String makeModel;
-  String color;
-  VehicleStatus status;
-  String? rejectionReason;
-  DateTime createdAt;
+  final String plateNumber;
+  final String makeModel;
+  final String color;
+  final VehicleStatus status;
+  final String? rejectionReason;
+  final DateTime createdAt;
 
   String get description =>
       [makeModel, color].where((s) => s.trim().isNotEmpty).join(' · ');
@@ -151,36 +197,49 @@ class Vehicle {
 class Visit {
   const Visit({
     required this.id,
-    required this.vehicleId,
+    required this.plateNumber,
     required this.lotId,
+    required this.locationId,
     required this.entryTime,
     this.exitTime,
-    this.entryGate = 'Gate 1 · Entry',
+    this.entryGate,
     this.exitGate,
-    this.confidence = 96,
+    this.confidence,
   });
 
+  factory Visit.fromJson(Map<String, dynamic> j) => Visit(
+        id: j['id'] as int,
+        plateNumber: j['plateNumber'] as String,
+        lotId: j['lotId'] as int,
+        locationId: j['locationId'] as int,
+        entryTime: _date(j['enteredAt']),
+        exitTime: j['exitedAt'] == null ? null : _date(j['exitedAt']),
+        entryGate: j['entryGate'] as String?,
+        exitGate: j['exitGate'] as String?,
+        confidence: (j['confidence'] as num?)?.round(),
+      );
+
   final int id;
-  final int vehicleId;
+  final String plateNumber;
   final int lotId;
+  final int locationId;
   final DateTime entryTime;
   final DateTime? exitTime;
-  final String entryGate;
+  final String? entryGate;
   final String? exitGate;
 
   /// Plate-read confidence (%) reported by the recognition service.
-  final int confidence;
+  final int? confidence;
 
   bool get isOpen => exitTime == null;
   Duration get duration => (exitTime ?? DateTime.now()).difference(entryTime);
 }
 
-enum NotificationKind { gateEntry, gateExit, approval, rejection }
+enum NotificationKind { gateEntry, gateExit, approval, rejection, spaces }
 
 class AppNotification {
   AppNotification({
     required this.id,
-    required this.userId,
     required this.kind,
     required this.title,
     required this.body,
@@ -188,8 +247,22 @@ class AppNotification {
     this.read = false,
   });
 
+  factory AppNotification.fromJson(Map<String, dynamic> j) => AppNotification(
+        id: j['id'] as int,
+        kind: switch (j['type']) {
+          'entry' => NotificationKind.gateEntry,
+          'exit' => NotificationKind.gateExit,
+          'approved' => NotificationKind.approval,
+          'rejected' => NotificationKind.rejection,
+          _ => NotificationKind.spaces,
+        },
+        title: j['title'] as String,
+        body: j['body'] as String,
+        time: _date(j['createdAt']),
+        read: j['isRead'] as bool,
+      );
+
   final int id;
-  final int userId;
   final NotificationKind kind;
   final String title;
   final String body;

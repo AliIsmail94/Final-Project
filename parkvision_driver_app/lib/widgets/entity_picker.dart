@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import 'common.dart';
 
 /// List of entities (university, mall, hospital, ...) to choose from at sign-up.
 class EntityPicker extends StatelessWidget {
@@ -23,10 +24,21 @@ class EntityPicker extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (state.entities.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: MessageBanner(
+              tone: MessageTone.error,
+              text: state.offline
+                  ? 'Cannot reach the server. Check your connection, then try again.'
+                  : 'Loading the list of entities…',
+            ),
+          ),
+        if (state.entities.isEmpty && state.offline)
+          TextButton(onPressed: state.loadEntities, child: const Text('Try again')),
         for (final e in state.entities) ...[
           _EntityTile(
             entity: e,
-            locationCount: state.locationsFor(e.id).length,
             selected: e.id == selectedId,
             onTap: () => onChanged(e.id),
           ),
@@ -46,13 +58,11 @@ class EntityPicker extends StatelessWidget {
 class _EntityTile extends StatelessWidget {
   const _EntityTile({
     required this.entity,
-    required this.locationCount,
     required this.selected,
     required this.onTap,
   });
 
   final ParkingEntity entity;
-  final int locationCount;
   final bool selected;
   final VoidCallback onTap;
 
@@ -82,10 +92,7 @@ class _EntityTile extends StatelessWidget {
                     Text(entity.name,
                         style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                     const SizedBox(height: 2),
-                    Text(
-                        '${entity.type.label} · $locationCount '
-                        '${locationCount == 1 ? 'location' : 'locations'}',
-                        style: AppText.small),
+                    Text(entity.type.label, style: AppText.small),
                   ],
                 ),
               ),

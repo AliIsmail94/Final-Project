@@ -9,7 +9,9 @@ import 'theme/app_theme.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-  runApp(ParkVisionApp(state: AppState()));
+  final state = AppState();
+  state.loadEntities(); // public list the sign-up needs; retried by the sign-up screen
+  runApp(ParkVisionApp(state: state));
 }
 
 class ParkVisionApp extends StatelessWidget {

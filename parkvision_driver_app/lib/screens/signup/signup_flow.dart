@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../data/api_client.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/common.dart';
 import '../../widgets/entity_picker.dart';
 import '../../widgets/vehicle_form.dart';
 
@@ -51,8 +53,12 @@ class _SignUpFlowState extends State<SignUpFlow> {
     }
   }
 
-  void _next() {
+  bool _busy = false;
+  String? _serverError;
+
+  Future<void> _next() async {
     FocusScope.of(context).unfocus();
+    if (_busy) return;
     final state = AppScope.read(context);
     switch (_step) {
       case 0:
@@ -64,22 +70,45 @@ class _SignUpFlowState extends State<SignUpFlow> {
           setState(() => _step = 2);
         }
       case 2:
-        if (!VehicleForm.isValid(_plate, _makeModel, _color, taken: state.plateTaken)) {
+        if (!VehicleForm.isValid(_plate, _makeModel, _color)) {
           setState(() => _vehicleErrors = true);
           return;
         }
-        state.signUp(
-          fullName: _name.text,
-          email: _email.text,
-          phone: _phone.text,
-          password: _password.text,
-          entityId: _entityId!,
-          plate: AppState.formatPlate(_plate.text),
-          makeModel: _makeModel.text.trim(),
-          color: _color.text.trim(),
-        );
-        // Root widget now shows the home shell; drop the sign-up route.
-        Navigator.of(context).popUntil((r) => r.isFirst);
+        final navigator = Navigator.of(context);
+        setState(() {
+          _busy = true;
+          _serverError = null;
+        });
+        try {
+          await state.signUp(
+            fullName: _name.text,
+            email: _email.text,
+            phone: _phone.text,
+            password: _password.text,
+            entityId: _entityId!,
+            plate: AppState.formatPlate(_plate.text),
+            makeModel: _makeModel.text.trim(),
+            color: _color.text.trim(),
+          );
+          // Root widget now shows the home shell; drop the sign-up route.
+          navigator.popUntil((r) => r.isFirst);
+        } on ApiException catch (e) {
+          if (!mounted) return;
+          setState(() {
+            _serverError = e.message;
+            // Send the driver back to the step that holds the problem.
+            if (e.code == 'email_taken' || e.code == 'phone_taken' ||
+                e.code == 'validation_error') {
+              _step = 0;
+            } else if (e.code == 'plate_taken') {
+              _step = 2;
+            }
+          });
+        } on NetworkException catch (e) {
+          if (mounted) setState(() => _serverError = e.message);
+        } finally {
+          if (mounted) setState(() => _busy = false);
+        }
     }
   }
 
@@ -127,6 +156,10 @@ class _SignUpFlowState extends State<SignUpFlow> {
                       Text(headings[_step], style: AppText.title),
                       const SizedBox(height: 6),
                       Text(subtitles[_step], style: AppText.bodyMuted),
+                      if (_serverError != null) ...[
+                        const SizedBox(height: 14),
+                        MessageBanner(tone: MessageTone.error, text: _serverError!),
+                      ],
                       const SizedBox(height: 24),
                       AnimatedSwitcher(
                         duration: const Duration(milliseconds: 200),
@@ -144,7 +177,6 @@ class _SignUpFlowState extends State<SignUpFlow> {
                                 makeModel: _makeModel,
                                 color: _color,
                                 showErrors: _vehicleErrors,
-                                plateTakenCheck: AppScope.read(context).plateTaken,
                               ),
                           },
                         ),
@@ -156,8 +188,8 @@ class _SignUpFlowState extends State<SignUpFlow> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
                 child: FilledButton(
-                  onPressed: _next,
-                  child: Text(buttons[_step]),
+                  onPressed: _busy ? null : _next,
+                  child: Text(_busy ? 'Creating your account…' : buttons[_step]),
                 ),
               ),
             ],
@@ -168,7 +200,6 @@ class _SignUpFlowState extends State<SignUpFlow> {
   }
 
   Widget _detailsForm() {
-    final state = AppScope.read(context);
     return Form(
       key: _detailsKey,
       autovalidateMode: AutovalidateMode.onUserInteraction,
@@ -199,9 +230,6 @@ class _SignUpFlowState extends State<SignUpFlow> {
                 if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(value)) {
                   return 'Enter a valid email address';
                 }
-                if (state.emailTaken(value)) {
-                  return 'This email already has an account. Log in instead.';
-                }
                 return null;
               },
             ),
@@ -217,9 +245,6 @@ class _SignUpFlowState extends State<SignUpFlow> {
               validator: (v) {
                 final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
                 if (digits.length < 7) return 'Enter a valid phone number';
-                if (state.phoneTaken(v!)) {
-                  return 'This phone number already has an account. Log in instead.';
-                }
                 return null;
               },
             ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/models.dart';
+import '../data/api_client.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -59,26 +60,42 @@ class _RegisterPlateScreenState extends State<RegisterPlateScreen> {
     super.dispose();
   }
 
-  bool _taken(String plate) =>
-      AppScope.read(context).plateTaken(plate, exceptVehicleId: widget.vehicle?.id);
+  bool _busy = false;
+  String? _serverError;
 
-  void _submit() {
+  Future<void> _submit() async {
     FocusScope.of(context).unfocus();
-    if (!_canSubmit) return;
-    if (!VehicleForm.isValid(_plate, _makeModel, _color, taken: _taken)) {
+    if (!_canSubmit || _busy) return;
+    if (!VehicleForm.isValid(_plate, _makeModel, _color)) {
       setState(() => _showErrors = true);
       return;
     }
     final state = AppScope.read(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
     final plate = AppState.formatPlate(_plate.text);
-    if (_editing) {
-      state.resubmitVehicle(
-          widget.vehicle!, plate, _makeModel.text.trim(), _color.text.trim());
-    } else {
-      state.addVehicle(plate, _makeModel.text.trim(), _color.text.trim());
+    setState(() {
+      _busy = true;
+      _serverError = null;
+    });
+    try {
+      if (_editing) {
+        await state.editVehicle(
+            widget.vehicle!, plate, _makeModel.text.trim(), _color.text.trim());
+      } else {
+        await state.addVehicle(plate, _makeModel.text.trim(), _color.text.trim());
+      }
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _serverError = e.message);
+      return;
+    } on NetworkException catch (e) {
+      if (mounted) setState(() => _serverError = e.message);
+      return;
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
+    navigator.pop();
+    messenger.showSnackBar(
       SnackBar(content: Text('$plate sent for approval. We will notify you.')),
     );
   }
@@ -140,8 +157,11 @@ class _RegisterPlateScreenState extends State<RegisterPlateScreen> {
                       makeModel: _makeModel,
                       color: _color,
                       showErrors: _showErrors,
-                      plateTakenCheck: _taken,
                     ),
+                    if (_serverError != null) ...[
+                      const SizedBox(height: 12),
+                      MessageBanner(tone: MessageTone.error, text: _serverError!),
+                    ],
                   ],
                 ),
               ),
@@ -149,7 +169,7 @@ class _RegisterPlateScreenState extends State<RegisterPlateScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
               child: FilledButton(
-                onPressed: _canSubmit ? _submit : null,
+                onPressed: _canSubmit && !_busy ? _submit : null,
                 child: Text(!_editing || _wasRejected
                     ? 'Submit for approval'
                     : _changed

@@ -1,10 +1,89 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:parkvision_driver/data/api_client.dart';
 import 'package:parkvision_driver/main.dart';
 import 'package:parkvision_driver/models/models.dart';
 import 'package:parkvision_driver/screens/register_plate_screen.dart';
 import 'package:parkvision_driver/state/app_state.dart';
 import 'package:parkvision_driver/widgets/vehicle_form.dart';
+
+/// A stand-in for the back end: the same JSON shapes as docs/API.md, so the app
+/// can be tested without a server.
+class FakeServer {
+  final calls = <String>[];
+  var vehicleStatus = 'approved';
+  var entityId = 1;
+
+  http.Client get client => MockClient((request) async {
+        final path = request.url.path.replaceFirst('/api', '');
+        calls.add('${request.method} $path${request.url.hasQuery ? '?${request.url.query}' : ''}');
+        http.Response json(Object body, [int status = 200]) => http.Response(
+            jsonEncode(body), status, headers: {'content-type': 'application/json'});
+
+        final user = {
+          'id': 1, 'fullName': 'John Doe', 'email': 'john.doe@gmail.com',
+          'phone': '+96170123456', 'role': 'driver', 'entityId': entityId,
+          'notifyGate': true,
+        };
+        switch ('${request.method} $path') {
+          case 'POST /auth/login':
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            return body['password'] == 'admin'
+                ? json({'token': 'tok', 'user': user})
+                : json({'error': 'invalid_credentials', 'message': 'Wrong e-mail, phone or password.'}, 401);
+          case 'GET /auth/me':
+            return json(user);
+          case 'GET /entities':
+            return json([
+              {'id': 1, 'name': 'Lebanese International University', 'type': 'university'},
+              {'id': 2, 'name': 'Cedar Grove', 'type': 'mall'},
+            ]);
+          case 'GET /locations':
+            return json([
+              {'id': 1, 'entityId': 1, 'name': 'Beirut', 'officePhone': '+961 1 000 001', 'officeEmail': 'a@example.com'},
+              {'id': 2, 'entityId': 1, 'name': 'Saida', 'officePhone': null, 'officeEmail': null},
+            ]);
+          case 'GET /lots':
+            return json([
+              {'id': 1, 'locationId': 1, 'name': 'Main parking lot', 'description': 'Near the gate',
+               'totalSlots': 100, 'occupiedSlots': 40, 'updatedAt': '2026-12-01T09:00:00Z'},
+            ]);
+          case 'GET /me/vehicles':
+            return json([
+              {'id': 7, 'userId': 1, 'plateNumber': 'B 123456', 'makeModel': 'Toyota Corolla',
+               'color': 'White', 'status': vehicleStatus, 'rejectionReason': null,
+               'createdAt': '2026-11-01T10:00:00Z'},
+            ]);
+          case 'GET /me/visits':
+            return json([
+              {'id': 1, 'plateNumber': 'B 123456', 'location': 'Beirut', 'locationId': 1, 'lot': 'Main parking lot',
+               'lotId': 1, 'enteredAt': '2026-12-01T09:00:00Z', 'exitedAt': null, 'durationMin': null,
+               'status': 'open', 'entryGate': 'Gate 1 · Entry', 'exitGate': null, 'confidence': 96},
+            ]);
+          case 'GET /me/notifications':
+            return json([
+              {'id': 1, 'type': 'entry', 'title': 'Gate opened', 'body': 'Welcome', 'isRead': false,
+               'createdAt': '2026-12-01T09:00:05Z'},
+            ]);
+          case 'PATCH /me/notifications/read':
+            return json({'updated': 1});
+          case 'PATCH /me/entity':
+            entityId = (jsonDecode(request.body) as Map)['entityId'] as int;
+            vehicleStatus = 'pending';
+            return json({'entityId': entityId, 'vehiclesReset': 1});
+          case 'PATCH /vehicles/7':
+            vehicleStatus = 'pending';
+            return json({'id': 7});
+          case 'DELETE /vehicles/7':
+            return http.Response('', 204);
+        }
+        return json({'error': 'not_found', 'message': 'No such route.'}, 404);
+      });
+}
 
 void main() {
   group('plate format', () {
@@ -27,14 +106,16 @@ void main() {
     });
   });
 
-  testWidgets('wrong password shows the error banner, email + password logs in',
+  AppState newState(FakeServer server) => AppState(api: ApiClient(client: server.client));
+
+  testWidgets('wrong password shows the server message, email + password logs in',
       (tester) async {
     // A typical phone screen (411 x 914 logical pixels).
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.625;
     addTearDown(tester.view.reset);
 
-    final state = AppState();
+    final state = newState(FakeServer());
     await tester.pumpWidget(ParkVisionApp(state: state));
 
     final fields = find.byType(TextField);
@@ -53,18 +134,27 @@ void main() {
     expect(state.isLoggedIn, isTrue);
     expect(find.text('B 123456'), findsWidgets);
     expect(find.text('Parking at Beirut'), findsWidgets);
+    state.logOut(); // stops the refresh timer
   });
 
-  test('log in with email or phone number, not a username', () {
-    final state = AppState();
-    expect(state.logIn('admin', 'admin'), isFalse);
-    expect(state.logIn('JOHN.DOE@gmail.com', 'admin'), isTrue);
-    for (final phone in ['+961 70 123 456', '70123456', '070 123 456', '0096170123456']) {
-      expect(state.logIn(phone, 'admin'), isTrue, reason: phone);
-    }
-    expect(state.logIn('+961 70 123 456', 'wrong'), isFalse);
-    expect(state.phoneTaken('70 123 456'), isTrue);
-    expect(state.phoneTaken('71 999 888'), isFalse);
+  test('log in sends the identifier as typed (the server accepts e-mail or phone)', () async {
+    final server = FakeServer();
+    final state = newState(server);
+    await expectLater(state.logIn('admin', 'wrong'), throwsA(isA<ApiException>()));
+    expect(state.isLoggedIn, isFalse);
+    await state.logIn('+961 70 123 456', 'admin');
+    expect(state.isLoggedIn, isTrue);
+    expect(state.user!.fullName, 'John Doe');
+    expect(server.calls, containsAll(['POST /auth/login', 'GET /me/vehicles', 'GET /me/visits?limit=200']));
+    state.logOut();
+  });
+
+  test('a network failure becomes a NetworkException, not a crash', () async {
+    final state = AppState(
+        api: ApiClient(client: MockClient((_) async => throw http.ClientException('down'))));
+    await expectLater(state.logIn('john.doe@gmail.com', 'admin'), throwsA(isA<NetworkException>()));
+    expect(await state.loadEntities(), isFalse);
+    expect(state.offline, isTrue);
   });
 
   testWidgets('editing an approved vehicle without changes does not resubmit it',
@@ -73,7 +163,9 @@ void main() {
     tester.view.devicePixelRatio = 2.625;
     addTearDown(tester.view.reset);
 
-    final state = AppState()..logIn('john.doe@gmail.com', 'admin');
+    final server = FakeServer();
+    final state = newState(server);
+    await tester.runAsync(() => state.logIn('john.doe@gmail.com', 'admin'));
     final vehicle = state.primaryVehicle!;
     await tester.pumpWidget(AppScope(
       state: state,
@@ -88,51 +180,45 @@ void main() {
     await tester.enterText(find.byType(TextField).at(2), 'Black');
     await tester.pump();
     expect(find.widgetWithText(FilledButton, 'Save and resubmit'), findsOneWidget);
+    state.logOut();
   });
 
-  test('driver picks a location of their entity inside the app', () {
-    final state = AppState();
-    expect(state.logIn('john.doe@gmail.com', 'admin'), isTrue);
+  test('driver picks a location of their entity inside the app', () async {
+    final state = newState(FakeServer());
+    await state.loadEntities();
+    await state.logIn('john.doe@gmail.com', 'admin');
     expect(state.userEntity.shortName, 'LIU');
     expect(state.currentLocation.name, 'Beirut');
 
     final saida = state.userLocations.firstWhere((l) => l.name == 'Saida');
     state.selectLocation(saida.id);
     expect(state.currentLocation.name, 'Saida');
-    expect(state.lotsFor(saida.id).map((l) => l.name), contains('Main parking lot'));
+    expect(state.lotsFor(1).map((l) => l.name), contains('Main parking lot'));
+    state.logOut();
   });
 
-  test('visits and notifications come from the lists, per user', () {
-    final state = AppState();
-    // Same gate events as the admin dashboard (fixed dates, like database rows).
-    state.logIn('john.doe@gmail.com', 'admin');
-    expect(state.userVisits.length, 2);
-    expect(state.userVisits.first.entryTime, DateTime(2026, 12, 1, 9, 0)); // newest first
-    expect(state.userVisits.first.isOpen, isTrue); // still parked
-    expect(state.openVisit, same(state.userVisits.first));
-    expect(state.lastVisit!.entryTime, DateTime(2026, 11, 30, 8, 20));
-    expect(state.lastVisit!.exitTime, DateTime(2026, 11, 30, 8, 55));
-    expect(state.unreadCount, 1); // today's "Gate opened"
-
-    state.logIn('rami.s@gmail.com', 'rami1234');
-    final stay = state.userVisits.single; // came in on 30 Nov, left on 1 Dec
-    expect(stay.entryTime, DateTime(2026, 11, 30, 8, 40));
-    expect(stay.exitTime, DateTime(2026, 12, 1, 8, 5));
-    expect(state.openVisit, isNull);
-    expect(state.unreadCount, 1); // "Visit ended"
-
-    state.logIn('sara.h@gmail.com', 'sara1234');
-    expect(state.userVisits, isEmpty);
-    expect(state.primaryVehicle!.status, VehicleStatus.pending);
+  test('visits and notifications are what the server returned', () async {
+    final state = newState(FakeServer());
+    await state.logIn('john.doe@gmail.com', 'admin');
+    expect(state.userVisits.single.plateNumber, 'B 123456');
+    expect(state.openVisit, same(state.userVisits.single));
+    expect(state.openVisit!.entryGate, 'Gate 1 · Entry');
+    expect(state.unreadCount, 1);
+    await state.markAllRead();
+    expect(state.unreadCount, 0);
+    state.logOut();
   });
 
-  test('changing entity sends plates back to pending', () {
-    final state = AppState();
-    expect(state.logIn('076 444 555', 'omar1234'), isTrue); // by phone
-    expect(state.primaryVehicle!.status, VehicleStatus.rejected);
-    state.changeEntity(2);
-    expect(state.userEntity.shortName, 'Cedar Grove');
-    expect(state.currentLocation.entityId, 2);
+  test('changing entity and editing a vehicle go through the API', () async {
+    final server = FakeServer();
+    final state = newState(server);
+    await state.logIn('john.doe@gmail.com', 'admin');
+    expect(state.primaryVehicle!.status, VehicleStatus.approved);
+    await state.changeEntity(2);
+    expect(server.calls, contains('PATCH /me/entity'));
     expect(state.primaryVehicle!.status, VehicleStatus.pending);
+    await state.removeVehicle(state.primaryVehicle!);
+    expect(server.calls, contains('DELETE /vehicles/7'));
+    state.logOut();
   });
 }
