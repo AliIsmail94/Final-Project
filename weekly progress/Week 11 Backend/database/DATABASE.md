@@ -1,6 +1,6 @@
 # Database: from the ERD to SQL Server
 
-Source: `ERD updated/ParkVision_AI_ERD.pptx` (11 tables, 9 December 2026). All 11 tables, all columns, keys and relationships are built exactly as drawn; the migrations are `db/migrations/001_initial_schema.sql` and `002_integrity_rules_and_indexes.sql`. Applied migrations are recorded in the `schema_migrations` table.
+Source: `ERD updated/ParkVision_AI_ERD.pptx` (11 tables, 9 December 2026). All 11 tables, all columns, keys and relationships are built exactly as drawn; the migrations are `db/migrations/001_initial_schema.sql`, `002_integrity_rules_and_indexes.sql` and `003_site_details_for_the_apps.sql`. Applied migrations are recorded in the `schema_migrations` table.
 
 ```
 entities 1──N locations 1──N parking_lots 1──N gates 1──N gate_events 1──0..1 manual_reviews
@@ -30,12 +30,15 @@ entities 1──N locations 1──N parking_lots 1──N gates 1──N gate_e
 | Change | Reason |
 |---|---|
 | `manual_reviews.outcome` also allows `pending` (default) | The ERD lists `opened, denied, timed_out`, but a review exists for up to 30 seconds *before* anyone decides. `pending` is that state; it is also what the 30-second timer looks for. |
-| `UQ_users_phone` (unique phone) | Drivers may log in with e-mail **or** phone, so a phone must identify one account. Spaces are removed before saving (`+961 70 123 456` is stored as `+96170123456`). |
+| `UQ_users_phone` (unique phone) | Drivers may log in with e-mail **or** phone, so a phone must identify one account. Every format is normalised before saving: `+961 70 123 456`, `070 123 456` and `70123456` are all stored as `+96170123456`, so logging in with any of them finds the same account. |
 | `CK_users_entity_by_role` | BR-02 as a rule: a driver must have an entity, an admin must have none. |
 | `CK_lots_slots` | `0 <= occupied_slots <= total_slots` and `total_slots > 0`, so a lot can never show a negative or over-full count. |
 | `CK_visits_open_closed` | A visit is `open` with no exit time, or `closed` with an exit time that is not before the entry time. |
 | `UX_visits_one_open_per_vehicle` (filtered unique index) | A car cannot be parked twice at once, even if two requests race. |
 | `CK_events_confidence` | Confidence is 0 to 100. |
+| `entities.type` (migration 003) | The driver app shows an icon and a label per entity (university, mall, hospital, residential, company). Constrained by a CHECK, default `company`. |
+| `locations.office_phone`, `locations.office_email` (migration 003) | The app shows the parking office contact to a driver whose plate is rejected or blocked. Both nullable. |
+| `parking_lots.description` (migration 003) | One line under each lot on the Spaces screen ("Near the main entrance"). Nullable. |
 | Unique `(entity_id, name)` on locations, `(location_id, name)` on lots, `(lot_id, name)` on gates | No duplicate names inside the same parent. |
 | Indexes | `gate_events.created_at` and the foreign-key columns named in the ERD's design decisions; `plate_number` is indexed by its unique constraint. |
 

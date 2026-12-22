@@ -7,53 +7,61 @@ opens for approved vehicles and tells drivers how many spaces are free.
 |---|---|
 | `parkvision_driver_app/` | Driver app (Flutter), storyboard screens 01–08 |
 | `parkvision_admin_dashboard/frontend/` | Admin dashboard (React, Create React App), screens 09–14 |
-| `parkvision_admin_dashboard/backend/` | Reserved for the dashboard's API; the back end is in `weekly progress/Week 11 Backend` (see below) |
-| `weekly progress/Week 11 Backend/parkvision-api/` | Back end (Node.js + Express + SQL Server): auth, plates, gate logic, reports |
+| `parkvision_admin_dashboard/backend/` | The back end both apps use (Node.js + Express + SQL Server): auth, plates, gate logic, reports |
 | `docs/` | Week 9 implementation notes and the API contract |
 | `fonts/` | Source font files (the apps embed their own copies) |
-| `weekly progress/` | What was submitted each week: screenshots, APK, demo builds, per-week notes |
+| `weekly progress/` | What was submitted each week: Week 9 screenshots, APK and demo builds; Week 11 database schema, migrations and API documentation |
 
 Read **[docs/IMPLEMENTATION_NOTES.md](docs/IMPLEMENTATION_NOTES.md)** first: it lists the
 screens, the two user journeys, accessibility work and where we differ from the storyboard.
 
-## Run the admin dashboard (about 2 minutes)
+## How the pieces connect
+
+```
+Flutter driver app ──┐                                    ┌── SQL Server (11 tables)
+                     ├── HTTPS/JSON ── Express API ───────┤
+React admin dashboard┘   (:4000/api)    (JWT + roles)      └── logs/api.log
+                                              ▲
+                          plate-recognition service + gate controller (X-Gate-Key)
+```
+
+A driver registers a plate in the app, the admin approves it in the dashboard, and the gate
+opens for it: all three read and write the same database.
+
+## Run everything (about 10 minutes the first time)
+
+**1. Back end** — needs Node.js 20+, SQL Server (Express is fine) and the ODBC Driver 18 for SQL Server.
+
+```
+cd parkvision_admin_dashboard/backend
+npm install
+copy .env.example .env      # then set JWT_SECRET and GATE_API_KEY to long random values
+npm run db:reset            # create the database, apply the migrations, load the demo data
+npm start                   # http://localhost:4000/api/health
+npm test                    # 53 integration tests
+```
+
+**2. Admin dashboard**
 
 ```
 cd parkvision_admin_dashboard/frontend
 npm install
-npm start          # http://localhost:3000   (dummy login: admin / admin)
-npm run build      # static copy in build/ for a hosted demo
+npm start                   # http://localhost:3000   (log in as admin@parkvision.test, see the back end README)
 ```
 
-## Run the driver app
+**3. Driver app**
 
 ```
 cd parkvision_driver_app
 flutter pub get
-flutter run        # Android emulator, phone, or: flutter run -d chrome
+flutter run                 # the Android emulator reaches the back end at 10.0.2.2:4000 by itself
 ```
 
-Dummy driver accounts are listed in `parkvision_driver_app/README.md`.
-Both apps still use local dummy lists shaped like the database tables; nothing needs a server.
-They are not connected to the back end yet (see the API contract in `docs/API_CONTRACT.md`).
+Demo accounts for both apps are in the back end README. Drivers log in with an e-mail **or** a
+phone number; the admin logs in with an e-mail, because the database has no username column.
 
-## Run the back end (Week 11)
+## Week 11 submission
 
-Needs Node.js 20+, SQL Server (Express is fine) and the ODBC Driver 18 for SQL Server.
-Full instructions, the 11-table schema, API reference and test accounts are in
-**[weekly progress/Week 11 Backend/parkvision-api/README.md](weekly%20progress/Week%2011%20Backend/parkvision-api/README.md)**.
-
-```
-cd "weekly progress/Week 11 Backend/parkvision-api"
-npm install
-copy .env.example .env      # then set JWT_SECRET and GATE_API_KEY to long random values
-npm run db:reset            # create the database, apply migrations, load synthetic seed data
-npm start                   # http://localhost:4000/api/health
-npm test                    # 41 integration tests
-```
-
-Logging in: drivers use e-mail **or** phone number plus password; the admin also uses an e-mail
-(`admin@parkvision.test` in the seed data), because the database has no username column.
-The dashboard's `admin / admin` is dummy data that will change to an e-mail when it is connected.
-
-Weekly submission material (screenshots, APK, demo builds) is kept in `weekly progress/`.
+The database schema, the migrations and the API documentation are collected in
+**[weekly progress/Week 11 Backend](weekly%20progress/Week%2011%20Backend)**, together with
+one PDF of the schema and the API reference, the Postman collection and the recorded demo run.
