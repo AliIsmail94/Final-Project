@@ -1,0 +1,118 @@
+
+1. Public list of entities (sign-up picker)
+   GET /api/entities  ->  200 OK
+   [{"id":2,"name":"Cedar Grove Mall","type":"mall"},{"id":1,"name":"Lebanese International University","type":"university"},{"id":3,"name":"Northgate Medical Center","type":"hospital"}]
+
+=== AUTHENTICATION ===
+
+2. Sign up a new driver (valid)
+   POST /api/auth/signup  ->  201 OK
+   {"token":"eyJhbGciOiJIUzI1...","user":{"id":6,"fullName":"Demo Driver","email":"demo124025@example.test","phone":"+96170124025","role":"driver","entityId":1,"entityName":"Lebanese International University","notifyGate":true}}
+
+3. Sign up with empty name / bad e-mail / short password
+   POST /api/auth/signup  ->  400 OK
+   {"error":"validation_error","message":"Some fields are missing or invalid.","details":[{"field":"fullName","message":"Full name is required"},{"field":"email","message":"Email is not valid"},{"field":"password","message":"Password must be at least 8 characters"},{"field":"password","message":"Passwo
+
+4. Sign up with an e-mail that already exists
+   POST /api/auth/signup  ->  409 OK
+   {"error":"email_taken","message":"An account with this e-mail already exists."}
+
+5. Login with a wrong password
+   POST /api/auth/login  ->  401 OK
+   {"error":"invalid_credentials","message":"Wrong e-mail, phone or password."}
+
+6. SQL-injection attempt in the login field
+   POST /api/auth/login  ->  401 OK
+   {"error":"invalid_credentials","message":"Wrong e-mail, phone or password."}
+
+7. John Doe (driver) logs in
+   POST /api/auth/login  ->  200 OK
+   {"token":"eyJhbGciOiJIUzI1...","user":{"id":2,"fullName":"John Doe","email":"john.doe@gmail.com","phone":"+96170123456","role":"driver","entityId":1,"entityName":"Lebanese International University","notifyGate":true}}
+
+8. Admin logs in
+   POST /api/auth/login  ->  200 OK
+   {"token":"eyJhbGciOiJIUzI1...","user":{"id":1,"fullName":"Parking Admin","email":"admin@parkvision.test","phone":"+96170000001","role":"admin","entityId":null,"entityName":null,"notifyGate":true}}
+
+=== UNAUTHORISED ACTIONS ARE REJECTED ===
+
+9. No token at all
+   POST /api/vehicles  ->  401 OK
+   {"error":"unauthorized","message":"Authentication is required."}
+
+10. Driver tries an admin-only action (list vehicles)
+   GET /api/admin/vehicles  ->  403 OK
+   {"error":"forbidden","message":"You are not allowed to do this."}
+
+11. Driver tries to approve a plate
+   PATCH /api/admin/vehicles/2  ->  403 OK
+   {"error":"forbidden","message":"You are not allowed to do this."}
+
+12. Gate endpoint without the gate key
+   POST /api/gate/events  ->  401 OK
+   {"error":"invalid_gate_key","message":"Invalid gate key."}
+
+=== CREATE -> PERSIST -> ROLE-CONTROLLED UPDATE ===
+
+13. Register a plate with an empty plate number
+   POST /api/vehicles  ->  400 OK
+   {"error":"validation_error","message":"Some fields are missing or invalid.","details":[{"field":"plateNumber","message":"Plate number must be 3-15 letters, digits, spaces or dashes"}]}
+
+14. Register a valid plate
+   POST /api/vehicles  ->  201 OK
+   {"id":5,"userId":6,"plateNumber":"D 124025","makeModel":"Mazda 3","color":"Grey","status":"pending","rejectionReason":null,"createdAt":"2026-12-22T12:38:44.000Z"}
+
+15. Same plate again
+   POST /api/vehicles  ->  409 OK
+   {"error":"plate_taken","message":"This plate is already registered."}
+
+16. READ BACK: the driver sees the vehicle (it was saved)
+   GET /api/me/vehicle  ->  200 OK
+   {"id":5,"userId":6,"plateNumber":"D 124025","makeModel":"Mazda 3","color":"Grey","status":"pending","rejectionReason":null,"createdAt":"2026-12-22T12:38:44.000Z"}
+
+17. Admin lists pending vehicles
+   GET /api/admin/vehicles?status=pending  ->  200 OK
+   [{"id":3,"userId":4,"plateNumber":"G 554210","makeModel":"Kia Picanto","color":"Red","status":"pending","rejectionReason":null,"createdAt":"2026-11-30T07:52:00.000Z","ownerName":"Sara Haddad","ownerEmail":"sara.h@gmail.com"},{"id":5,"userId":6,"plateNumber":"D 124025","makeModel":"Mazda 3","color":"
+
+18. Admin rejects without a reason
+   PATCH /api/admin/vehicles/5  ->  422 OK
+   {"error":"reason_required","message":"A reason is required to reject a vehicle."}
+
+19. Admin approves
+   PATCH /api/admin/vehicles/5  ->  200 OK
+   {"id":5,"userId":6,"plateNumber":"D 124025","makeModel":"Mazda 3","color":"Grey","status":"approved","rejectionReason":null,"createdAt":"2026-12-22T12:38:44.000Z"}
+
+20. READ BACK: the driver got an "approved" notification
+   GET /api/me/notifications  ->  200 OK
+   [{"id":9,"type":"approved","title":"Plate approved","body":"Your plate D 124025 is approved.","isRead":false,"createdAt":"2026-12-22T12:38:44.000Z"}]
+
+=== GATE (BR-04 .. BR-06) ===
+
+21. Entry gate, unregistered plate
+   POST /api/gate/events  ->  201 OK
+   {"eventId":6,"decision":"denied","direction":"entry","reason":"unregistered_plate"}
+
+22. Entry gate, approved plate at 93%
+   POST /api/gate/events  ->  201 OK
+   {"eventId":7,"decision":"opened","direction":"entry","visitId":4}
+
+23. READ BACK: visit history shows the open visit
+   GET /api/me/visits  ->  200 OK
+   [{"id":4,"plateNumber":"D 124025","location":"Beirut","locationId":1,"lot":"Main parking lot","lotId":1,"enteredAt":"2026-12-22T12:38:44.000Z","exitedAt":null,"durationMin":null,"status":"open","entryGate":"Gate 1 · Entry","exitGate":null,"confidence":93}]
+
+24. Entry gate, Rami Saab plate read at only 62% goes to admin review
+   POST /api/gate/events  ->  201 OK
+   {"eventId":8,"reviewId":1,"decision":"review","direction":"entry","timeoutSeconds":30}
+
+25. Admin opens it after correcting nothing
+   POST /api/admin/gate-events/8/review  ->  200 OK
+   {"eventId":8,"decision":"opened","visitId":5}
+
+26. Exit gate (gate 4), same approved plate
+   POST /api/gate/events  ->  201 OK
+   {"eventId":9,"decision":"opened","direction":"exit","flagged":false}
+
+27. Admin overview
+   GET /api/admin/overview  ->  200 OK
+   {"free":498,"total":500,"entriesToday":2,"exitsToday":1,"pending":1,"openAlerts":0}
+
+All steps behaved as expected.
